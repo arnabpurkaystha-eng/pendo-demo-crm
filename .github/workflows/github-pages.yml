@@ -1,0 +1,61 @@
+name: Deploy CRM to GitHub Pages
+
+# Manual deployment: syncing code alone does not publish the demo.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Read Pages configuration
+        id: pages
+        uses: actions/configure-pages@v5
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+      - name: Test CRM
+        run: bunx vitest run --maxWorkers=2
+      - name: Generate static website
+        run: bun run build:pages
+        env:
+          VITE_PAGES_BASE_PATH: ${{ steps.pages.outputs.base_path }}
+      - name: Verify every page was generated
+        run: |
+          for page in index.html contacts/index.html deals/index.html tasks/index.html settings/index.html; do
+            test -s "dist/client/$page" || exit 1
+          done
+          touch dist/client/.nojekyll
+      - name: Upload static website only
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/client
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy website
+        id: deployment
+        uses: actions/deploy-pages@v4
